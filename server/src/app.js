@@ -2,6 +2,7 @@ import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
 import rateLimit from 'express-rate-limit';
+import authRoutes from './routes/authRoutes.js';
 
 const app = express();
 
@@ -16,7 +17,6 @@ const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow server-to-server tools (Thunder Client, Stripe Webhooks) or whitelisted frontends
       if (!origin || allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
@@ -28,14 +28,14 @@ app.use(
 
 // 3. [DAY 2 HOOK] Stripe Webhook (express.raw) will be mounted here BEFORE express.json()
 
-// 4. Body Parsers with Payload Limit (prevents oversized-JSON DoS attacks)
+// 4. Body Parsers with Payload Limit
 app.use(express.json({ limit: '10kb' }));
 app.use(express.urlencoded({ extended: false, limit: '10kb' }));
 
 // 5. Rate Limiting on API Routes
 const apiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // limit each IP to 100 requests per window
+  windowMs: 15 * 60 * 1000,
+  max: 100,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -55,7 +55,10 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// 7. 404 Catch-All for Unknown Routes
+// 7. API Routes
+app.use('/api/auth', authRoutes);
+
+// 8. 404 Catch-All for Unknown Routes
 app.use((req, res) => {
   res.status(404).json({
     success: false,
