@@ -1,10 +1,16 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { registerClient, loginUser } from '../controllers/authController.js';
+import {
+  registerClient,
+  loginUser,
+  getCurrentUser,
+  listClients,
+} from '../controllers/authController.js';
+import { verifyJWT, requireRole } from '../middleware/authMiddleware.js';
 
 const router = Router();
 
-// Tighter limiter specifically for authentication endpoints
+// Tighter limiter strictly for credential submission routes
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 25,
@@ -16,9 +22,12 @@ const authLimiter = rateLimit({
   },
 });
 
-router.use(authLimiter);
+// Public Auth Routes
+router.post('/register', authLimiter, registerClient);
+router.post('/login', authLimiter, loginUser);
 
-router.post('/register', registerClient);
-router.post('/login', loginUser);
+// Protected Routes
+router.get('/me', verifyJWT, getCurrentUser);
+router.get('/clients', verifyJWT, requireRole('admin'), listClients);
 
 export default router;

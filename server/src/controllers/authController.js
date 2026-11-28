@@ -117,3 +117,33 @@ export const loginUser = async (req, res) => {
     });
   }
 };
+
+export const getCurrentUser = async (req, res) => {
+  return res.status(200).json({
+    success: true,
+    user: req.user,
+  });
+};
+
+export const listClients = async (req, res, next) => {
+  try {
+    const clients = await User.find({ role: 'client' })
+      .select('_id name companyName email createdAt')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      count: clients.length,
+      clients: clients.map((client) => ({
+        id: client._id,
+        name: client.name,
+        companyName: client.companyName,
+        email: client.email,
+        createdAt: client.createdAt,
+      })),
+    });
+  } catch (error) {
+    return next(error);
+  }
+};

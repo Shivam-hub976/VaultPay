@@ -3,6 +3,7 @@ import helmet from 'helmet';
 import cors from 'cors';
 import rateLimit from 'express-rate-limit';
 import authRoutes from './routes/authRoutes.js';
+import { errorHandler } from './middleware/errorHandler.js';
 
 const app = express();
 
@@ -65,5 +66,8 @@ app.use((req, res) => {
     message: `Route ${req.method} ${req.originalUrl} not found`,
   });
 });
+
+// 9. Centralized Error Handler (MUST be last)
+app.use(errorHandler);
 
 export default app;
