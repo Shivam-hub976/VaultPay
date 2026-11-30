@@ -6,6 +6,7 @@ import authRoutes from './routes/authRoutes.js';
 import adminInvoiceRoutes from './routes/adminInvoiceRoutes.js';
 import invoiceRoutes from './routes/invoiceRoutes.js';
 import paymentRoutes from './routes/paymentRoutes.js';
+import webhookRoutes from './routes/webhookRoutes.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
 const app = express();
@@ -30,9 +31,10 @@ app.use(
   })
 );
 
-// 3. [DAY 2 HOOK] Stripe Webhook (express.raw) will be mounted here BEFORE express.json()
+// 3. Stripe Webhook Route (MUST be mounted BEFORE express.json() and user apiLimiter)
+app.use('/api/webhooks', webhookRoutes);
 
-// 4. Body Parsers with Payload Limit
+// 4. Body Parsers with Payload Limit (for all standard JSON API routes)
 app.use(express.json({ limit: '10kb' }));
 app.use(express.urlencoded({ extended: false, limit: '10kb' }));
 
