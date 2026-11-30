@@ -108,3 +108,51 @@ export const apiRequest = async (
     clearTimeout(timeoutId);
   }
 };
+
+export const downloadProtectedFile = async (endpoint, fallbackFilename = 'VaultPay-Receipt.pdf') => {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 20000);
+
+  const headers = {};
+  const token = getStoredToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const normalizedPath = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+
+  try {
+    const response = await fetch(`${API_BASE_URL}${normalizedPath}`, {
+      method: 'GET',
+      headers,
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const errData = await response.json().catch(() => ({}));
+      throw new ApiError(errData.message || `Download failed (${response.status})`, {
+        status: response.status,
+      });
+    }
+
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = fallbackFilename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    // Release object URL from memory cleanly
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    if (error.name === 'AbortError') {
+      throw new ApiError('PDF download timed out. Please try again.', { status: 408 });
+    }
+    throw new ApiError('Unable to download receipt. Check your network connection.');
+  } finally {
+    clearTimeout(timeoutId);
+  }
+};

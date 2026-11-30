@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CreditCard,
   FileText,
+  Download,
   RefreshCw,
   AlertCircle,
   CheckCircle2,
@@ -11,7 +12,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import Navbar from "../components/Navbar.jsx";
-import { apiRequest } from "../services/api.js";
+import { apiRequest, downloadProtectedFile } from "../services/api.js";
 import { formatCurrency, formatDate } from "../utils/formatters.js";
 
 export default function ClientDashboard() {
@@ -19,6 +20,7 @@ export default function ClientDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [payingInvoiceId, setPayingInvoiceId] = useState(null);
+  const [downloadingId, setDownloadingId] = useState(null);
 
   // Itemized Detail Modal State (exercises GET /api/invoices/:id)
   const [selectedInvoice, setSelectedInvoice] = useState(null);
@@ -87,6 +89,21 @@ export default function ClientDashboard() {
     } catch (err) {
       setError(err.message || "Unable to initiate Stripe payment.");
       setPayingInvoiceId(null);
+    }
+  };
+
+  const handleDownloadReceipt = async (invoice) => {
+    setDownloadingId(invoice._id);
+    setError("");
+    try {
+      await downloadProtectedFile(
+        `/invoices/${invoice._id}/receipt`,
+        `VaultPay-Receipt-${invoice.invoiceNumber}.pdf`,
+      );
+    } catch (err) {
+      setError(err.message || "Unable to download PDF receipt.");
+    } finally {
+      setDownloadingId(null);
     }
   };
 
@@ -305,13 +322,30 @@ export default function ClientDashboard() {
                                 )}
                               </button>
                             ) : (
-                              <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
-                                <CheckCircle2
-                                  className="h-4 w-4"
-                                  aria-hidden="true"
-                                />
-                                <span>Paid {formatDate(inv.paidAt)}</span>
-                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadReceipt(inv)}
+                                disabled={downloadingId === inv._id}
+                                className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-60"
+                              >
+                                {downloadingId === inv._id ? (
+                                  <>
+                                    <Loader2
+                                      className="h-3.5 w-3.5 animate-spin"
+                                      aria-hidden="true"
+                                    />
+                                    <span>Generating...</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Download
+                                      className="h-3.5 w-3.5"
+                                      aria-hidden="true"
+                                    />
+                                    <span>Receipt PDF</span>
+                                  </>
+                                )}
+                              </button>
                             )}
                           </div>
                         </td>
@@ -365,7 +399,7 @@ export default function ClientDashboard() {
                           <span>Details</span>
                         </button>
 
-                        {inv.status !== "Paid" && (
+                        {inv.status !== "Paid" ? (
                           <button
                             type="button"
                             onClick={() => handlePayViaStripe(inv._id)}
@@ -380,6 +414,23 @@ export default function ClientDashboard() {
                               {payingInvoiceId === inv._id
                                 ? "Opening..."
                                 : "Pay Now"}
+                            </span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadReceipt(inv)}
+                            disabled={downloadingId === inv._id}
+                            className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 disabled:opacity-60"
+                          >
+                            <Download
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {downloadingId === inv._id
+                                ? "Saving..."
+                                : "Receipt"}
                             </span>
                           </button>
                         )}
@@ -504,7 +555,7 @@ export default function ClientDashboard() {
               >
                 Close
               </button>
-              {selectedInvoice.status !== "Paid" && (
+              {selectedInvoice.status !== "Paid" ? (
                 <button
                   type="button"
                   onClick={() => handlePayViaStripe(selectedInvoice._id)}
@@ -517,6 +568,28 @@ export default function ClientDashboard() {
                       ? "Opening Stripe..."
                       : "Pay via Stripe"}
                   </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleDownloadReceipt(selectedInvoice)}
+                  disabled={downloadingId === selectedInvoice._id}
+                  className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-60"
+                >
+                  {downloadingId === selectedInvoice._id ? (
+                    <>
+                      <Loader2
+                        className="h-4 w-4 animate-spin"
+                        aria-hidden="true"
+                      />
+                      <span>Generating PDF...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download className="h-4 w-4" aria-hidden="true" />
+                      <span>Download Receipt PDF</span>
+                    </>
+                  )}
                 </button>
               )}
             </div>

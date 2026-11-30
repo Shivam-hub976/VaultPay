@@ -1,5 +1,9 @@
 import { Router } from 'express';
-import { getMyInvoices, getInvoiceById } from '../controllers/invoiceController.js';
+import {
+  getMyInvoices,
+  getInvoiceById,
+  downloadInvoiceReceipt,
+} from '../controllers/invoiceController.js';
 import { verifyJWT } from '../middleware/authMiddleware.js';
 
 const router = Router();
@@ -8,6 +12,7 @@ const router = Router();
 router.use(verifyJWT);
 
 router.get('/', getMyInvoices);
+router.get('/:id/receipt', downloadInvoiceReceipt);
 router.get('/:id', getInvoiceById);
 
 export default router;

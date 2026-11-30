@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import Invoice from '../models/Invoice.js';
 import User from '../models/User.js';
 import { createInvoiceSchema } from '../validators/invoiceValidator.js';
+import { generateReceiptPdfBuffer } from '../services/pdfService.js';
 
 const formatValidationErrors = (issues) =>
   issues.map((issue) => ({
@@ -263,6 +264,68 @@ export const getInvoiceById = async (req, res, next) => {
       success: true,
       invoice,
     });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const downloadInvoiceReceipt = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid invoice ID format',
+      });
+    }
+
+    const invoice = await Invoice.findById(id)
+      .populate('clientId', 'name companyName email')
+      .populate('createdBy', 'name email')
+      .lean();
+
+    if (!invoice) {
+      return res.status(404).json({
+        success: false,
+        message: 'Invoice not found',
+      });
+    }
+
+    // ZERO-TRUST IDOR OWNERSHIP CHECK
+    const ownerId = invoice.clientId?._id
+      ? invoice.clientId._id.toString()
+      : invoice.clientId.toString();
+
+    if (req.user.role !== 'admin' && ownerId !== req.user.id) {
+      console.warn(
+        `[VaultPay Security] Receipt IDOR Blocked: client=${req.user.id} attempted to download receipt for invoice=${invoice._id} owned by client=${ownerId}`
+      );
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden: you are not authorized to download this receipt.',
+      });
+    }
+
+    // Only settled invoices may issue an official PAID receipt
+    if (invoice.status !== 'Paid') {
+      return res.status(409).json({
+        success: false,
+        message: 'Receipt is only available after payment is verified and marked Paid.',
+      });
+    }
+
+    const pdfBuffer = await generateReceiptPdfBuffer(invoice);
+    const safeFilename = `VaultPay-Receipt-${invoice.invoiceNumber}.pdf`;
+
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${safeFilename}"`,
+      'Content-Length': pdfBuffer.length,
+      'Cache-Control': 'private, no-store',
+    });
+
+    return res.status(200).send(pdfBuffer);
   } catch (error) {
     return next(error);
   }
