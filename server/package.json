@@ -7,7 +7,10 @@
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
     "seed:admin": "node src/scripts/seedAdmin.js",
-    "audit:security": "node src/scripts/securityAudit.js"
+    "audit:security": "node src/scripts/securityAudit.js",
+    "audit:webhook": "node src/scripts/webhookAudit.js",
+    "stripe:login": "stripe login",
+    "stripe:listen": "stripe listen --events checkout.session.completed,checkout.session.expired --forward-to http://localhost:5000/api/webhooks/stripe"
   },
   "keywords": [],
   "author": "",
@@ -26,6 +29,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@stripe/cli": "^1.55.15",
     "nodemon": "^3.1.14"
   }
 }
