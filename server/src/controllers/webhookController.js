@@ -1,6 +1,8 @@
 import mongoose from 'mongoose';
 import Invoice from '../models/Invoice.js';
 import { getStripeClient } from '../config/stripe.js';
+import { generateReceiptPdfBuffer } from '../services/pdfService.js';
+import { sendPaymentReceiptEmail } from '../services/emailService.js';
 
 export const handleStripeWebhook = async (req, res) => {
   const signature = req.headers['stripe-signature'];
@@ -38,7 +40,7 @@ export const handleStripeWebhook = async (req, res) => {
     });
   }
 
-  console.log(`[VaultPay Webhook] Verified Event: ${event.type} (${event.id})`);
+  console.log(`[VaultPay Webhook] 1/4 Verified Event: ${event.type} (${event.id})`);
 
   try {
     if (event.type === 'checkout.session.completed') {
@@ -106,10 +108,52 @@ export const handleStripeWebhook = async (req, res) => {
       }
 
       console.log(
-        `[VaultPay Webhook] Invoice ${paidInvoice.invoiceNumber} marked PAID ($${paidInvoice.totalAmount.toFixed(2)}) | PaymentIntent: ${paymentIntentId}`
+        `[VaultPay Webhook] 2/4 Database Updated: Invoice ${paidInvoice.invoiceNumber} marked PAID ($${paidInvoice.totalAmount.toFixed(2)}) | PaymentIntent: ${paymentIntentId}`
       );
 
-      // [DAY 3 HOOK] Automated PDFKit Receipt Generation & Nodemailer Email Delivery will execute here
+      // Automated Post-Settlement Pipeline: PDFKit Receipt -> Nodemailer Dispatch
+      let receiptSent = false;
+
+      try {
+        const pdfBuffer = await generateReceiptPdfBuffer(paidInvoice);
+        console.log(
+          `[VaultPay Pipeline] 3/4 PDF Receipt Generated: VaultPay-Receipt-${paidInvoice.invoiceNumber}.pdf (${pdfBuffer.length} bytes)`
+        );
+
+        const recipientEmail = paidInvoice.clientId?.email || '';
+
+        if (recipientEmail.endsWith('.test')) {
+          console.log(
+            `[VaultPay Pipeline] 4/4 Reserved test address (${recipientEmail}) — skipping external SMTP dispatch.`
+          );
+        } else {
+          const mailResult = await sendPaymentReceiptEmail({
+            invoice: paidInvoice,
+            pdfBuffer,
+          });
+
+          receiptSent = true;
+          await Invoice.updateOne(
+            { _id: paidInvoice._id },
+            { $set: { receiptSent: true } }
+          );
+
+          console.log(
+            `[VaultPay Pipeline] 4/4 Receipt Email Dispatched -> ${mailResult.recipient} | MessageID: ${mailResult.messageId}`
+          );
+        }
+      } catch (pipelineError) {
+        // Payment is already settled in MongoDB — log cleanly without failing Stripe's 200 ACK
+        console.error(
+          `[VaultPay Pipeline] Receipt automation failed for ${paidInvoice.invoiceNumber}: ${pipelineError.message}`
+        );
+      }
+
+      return res.status(200).json({
+        received: true,
+        invoiceNumber: paidInvoice.invoiceNumber,
+        receiptSent,
+      });
     } else if (event.type === 'checkout.session.expired') {
       const session = event.data.object;
       console.log(
@@ -117,11 +161,9 @@ export const handleStripeWebhook = async (req, res) => {
       );
     }
 
-    // Always acknowledge valid Stripe events with 200 OK
     return res.status(200).json({ received: true });
   } catch (error) {
     console.error(`[VaultPay Webhook] Processing error for ${event.id}:`, error.message);
-    // Return 500 on transient DB errors so Stripe automatically retries delivery
     return res.status(500).json({
       success: false,
       message: 'Internal error processing webhook event.',
