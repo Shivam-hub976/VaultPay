@@ -181,8 +181,75 @@ const buildReceiptHtml = (invoice) => {
 </html>`;
 };
 
+const sendViaBrevoHttps = async ({
+  recipient,
+  recipientName,
+  subject,
+  html,
+  text,
+  filename,
+  pdfBuffer,
+}) => {
+  const apiKey = process.env.BREVO_API_KEY;
+  const senderEmail = process.env.BREVO_SENDER_EMAIL || process.env.SMTP_USER;
+
+  if (!senderEmail) {
+    throw new Error(
+      'BREVO_SENDER_EMAIL (or SMTP_USER) must be set for Brevo HTTPS delivery.'
+    );
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+  try {
+    const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        accept: 'application/json',
+        'api-key': apiKey,
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        sender: {
+          name: 'Nexus Corporate Services',
+          email: senderEmail,
+        },
+        to: [{ email: recipient, name: recipientName }],
+        subject,
+        htmlContent: html,
+        textContent: text,
+        attachment: [
+          {
+            name: filename,
+            content: pdfBuffer.toString('base64'),
+          },
+        ],
+      }),
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      throw new Error(
+        `Brevo API error (${response.status}): ${data.message || response.statusText}`
+      );
+    }
+
+    return {
+      messageId: data.messageId || 'brevo-dispatched',
+      accepted: [recipient],
+      recipient,
+    };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+};
+
 export const sendPaymentReceiptEmail = async ({ invoice, pdfBuffer }) => {
   const recipient = invoice?.clientId?.email;
+  const recipientName = invoice?.clientId?.name || 'Valued Client';
 
   if (!recipient) {
     throw new Error(
@@ -194,13 +261,12 @@ export const sendPaymentReceiptEmail = async ({ invoice, pdfBuffer }) => {
     throw new Error('Cannot send receipt email: valid PDF buffer is required.');
   }
 
-  const transporter = getTransporter();
-  const fromAddress =
-    process.env.EMAIL_FROM || `Nexus Corporate Services <${process.env.SMTP_USER}>`;
   const filename = `VaultPay-Receipt-${invoice.invoiceNumber}.pdf`;
+  const subject = `Payment Receipt: ${invoice.invoiceNumber} — Nexus Corporate Services (${formatUSD(invoice.totalAmount)})`;
+  const html = buildReceiptHtml(invoice);
 
   const plainText = [
-    `Dear ${invoice.clientId?.name || 'Valued Client'},`,
+    `Dear ${recipientName},`,
     '',
     `Payment for Invoice ${invoice.invoiceNumber} (${invoice.title}) has been confirmed via Stripe.`,
     `Amount Paid: ${formatUSD(invoice.totalAmount)}`,
@@ -212,12 +278,29 @@ export const sendPaymentReceiptEmail = async ({ invoice, pdfBuffer }) => {
     'Nexus Corporate Services — VaultPay Financial Core',
   ].join('\n');
 
+  // Use Brevo HTTPS API (port 443) on cloud platforms like Render Free Tier where SMTP ports are blocked
+  if (process.env.BREVO_API_KEY) {
+    return sendViaBrevoHttps({
+      recipient,
+      recipientName,
+      subject,
+      html,
+      text: plainText,
+      filename,
+      pdfBuffer,
+    });
+  }
+
+  const transporter = getTransporter();
+  const fromAddress =
+    process.env.EMAIL_FROM || `Nexus Corporate Services <${process.env.SMTP_USER}>`;
+
   const info = await transporter.sendMail({
     from: fromAddress,
     to: recipient,
-    subject: `Payment Receipt: ${invoice.invoiceNumber} — Nexus Corporate Services (${formatUSD(invoice.totalAmount)})`,
+    subject,
     text: plainText,
-    html: buildReceiptHtml(invoice),
+    html,
     attachments: [
       {
         filename,
