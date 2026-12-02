@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /login
+Disallow: /admin
+Disallow: /dashboard
+Disallow: /payment/
