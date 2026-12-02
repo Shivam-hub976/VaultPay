@@ -8,6 +8,7 @@ import invoiceRoutes from './routes/invoiceRoutes.js';
 import paymentRoutes from './routes/paymentRoutes.js';
 import webhookRoutes from './routes/webhookRoutes.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { getApiStatusPage } from './controllers/rootController.js';
 
 const app = express();
 
@@ -53,6 +54,8 @@ const apiLimiter = rateLimit({
   },
 });
 app.use('/api', apiLimiter);
+
+app.get('/', getApiStatusPage);
 
 // 6. Health Check Route
 app.get('/api/health', (req, res) => {
