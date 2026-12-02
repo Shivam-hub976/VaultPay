@@ -11,6 +11,9 @@ import { errorHandler } from './middleware/errorHandler.js';
 
 const app = express();
 
+// Trust first reverse proxy (required on Render/Vercel so express-rate-limit reads real client IPs)
+app.set('trust proxy', 1);
+
 // 1. Security HTTP Headers
 app.use(helmet());
 
